@@ -1,13 +1,22 @@
-import '../interceptors/error.dart';
-import '../service/re_service.dart';
+import 'package:dart_either/dart_either.dart';
+import 'package:dio/dio.dart';
+import 'package:dio_api_handler/api/model/api_config/config.dart';
+import 'package:dio_api_handler/api/model/api_request/request.dart';
+import 'package:dio_api_handler/api/enums/enums.dart';
+import 'package:dio_api_handler/api/exception/exception.dart';
+import 'package:dio_api_handler/api/interceptors/auth.dart';
+import 'package:dio_api_handler/api/interceptors/error.dart';
+import 'package:dio_api_handler/api/service/api_service.dart';
+import 'package:dio_api_handler/api/service/token.dart';
 
-class ApiRequestHandlerImpl extends ApiRequestHandlerAbstract {
+
+class ApiServiceImpl extends ApiService {
   final Dio dio;
   final Dio refreshDio;
   final TokenStore tokenStore;
   final ApiConfig timeoutConfig;
 
-  ApiRequestHandlerImpl({required this.tokenStore, required this.timeoutConfig})
+  ApiServiceImpl({required this.tokenStore, required this.timeoutConfig})
     : dio = Dio(
         BaseOptions(
           connectTimeout: timeoutConfig.connectTimeout,
@@ -51,7 +60,7 @@ class ApiRequestHandlerImpl extends ApiRequestHandlerAbstract {
   }) async {
     try {
       final headers = _buildHeaders(requestModel);
-      final body = _buildBody(requestModel);
+      final body = await _buildBody(requestModel);
       final options = _buildOptions(headers, requestModel);
 
       final response = await _executeRequest(requestModel, body, options);
@@ -74,7 +83,7 @@ class ApiRequestHandlerImpl extends ApiRequestHandlerAbstract {
     return headers;
   }
 
-  dynamic _buildBody(ApiRequest requestModel) {
+  Future<dynamic> _buildBody(ApiRequest requestModel) async {
     if (requestModel.files == null || requestModel.files!.isEmpty) {
       return requestModel.body ?? {};
     }
@@ -85,8 +94,15 @@ class ApiRequestHandlerImpl extends ApiRequestHandlerAbstract {
       map.addAll(requestModel.body!);
     }
 
-    for (int i = 0; i < requestModel.files!.length; i++) {
-      map["file$i"] = requestModel.files![i];
+    for (final fileMap in requestModel.files!) {
+      for (final entry in fileMap.entries) {
+        final file = entry.value;
+
+        map[entry.key] = await MultipartFile.fromFile(
+          file.path,
+          filename: file.path.split('/').last,
+        );
+      }
     }
 
     return FormData.fromMap(map);
@@ -95,6 +111,7 @@ class ApiRequestHandlerImpl extends ApiRequestHandlerAbstract {
   Options _buildOptions(Map<String, dynamic> headers, ApiRequest requestModel) {
     return Options(
       headers: headers,
+      responseType: requestModel.responseType,
       extra: {
         "requireAccessToken": requestModel.requireAccessToken,
         "tokenRefreshUrl": requestModel.tokenRefreshUrl,

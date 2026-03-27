@@ -1,13 +1,12 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
-import 'package:dio_calls/core/enums/error_type_enums.dart' show ErrorType;
-import 'package:dio_calls/core/exception/api_exception.dart';
-import 'package:dio_calls/core/exception_message/exception_message.dart';
+import 'package:dio_api_handler/api/enums/enums.dart';
+import 'package:dio_api_handler/api/exception/exception.dart';
 
 class ExceptionInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    String message = ExceptionMessage.unknown;
+    String? message;
 
     ErrorType errorType = ErrorType.server;
 
@@ -15,13 +14,11 @@ class ExceptionInterceptor extends Interceptor {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-        message = ExceptionMessage.timeout;
         errorType = ErrorType.timedOut;
         break;
 
       case DioExceptionType.connectionError:
         if (err.error is SocketException) {
-          message = ExceptionMessage.noInternet;
           errorType = ErrorType.noNetwork;
         }
         break;
@@ -54,16 +51,11 @@ class ExceptionInterceptor extends Interceptor {
     );
   }
 
-  String _handleStatusCode(int? statusCode, dynamic data) {
-    const defaultMessage = ExceptionMessage.unknown;
-
-    if (data == null) return defaultMessage;
+  String? _handleStatusCode(int? statusCode, dynamic data) {
+    if (data == null) return null;
 
     if (data is Map<String, dynamic>) {
-      return (data['message'] ??
-              data['error'] ??
-              data['detail'] ??
-              defaultMessage)
+      return (data['message'] ?? data['error'] ?? data['detail'])
           .toString()
           .trim();
     }
@@ -72,16 +64,16 @@ class ExceptionInterceptor extends Interceptor {
       final value = data.trim();
 
       if (value.contains("<html") || value.contains("<!DOCTYPE")) {
-        return defaultMessage;
+        return null;
       }
 
       if (value.length > 200) {
-        return defaultMessage;
+        return null;
       }
 
-      return value.isNotEmpty ? value : defaultMessage;
+      return value.isNotEmpty ? value : null;
     }
 
-    return defaultMessage;
+    return null;
   }
 }

@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:dio_calls/core/service/token_store.dart';
+import 'package:dio_api_handler/api/service/token.dart';
 
 class AuthInterceptor extends QueuedInterceptor {
   final Dio dio;

@@ -1,13 +1,16 @@
-import '../enums/enums.dart';
+import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:dio_api_handler/api/enums/enums.dart';
 
 class ApiRequest {
   final String url;
   final HttpRequestType httpRequestType;
   final Map<String, dynamic>? body;
   final Map<String, dynamic>? queryParameters;
-  final List<dynamic>? files;
+  final List<Map<String, File>>? files;
   final bool? requireAccessToken;
   final String? tokenRefreshUrl;
+  final ResponseType? responseType;
 
   ApiRequest({
     required this.url,
@@ -17,5 +20,6 @@ class ApiRequest {
     this.files,
     this.requireAccessToken = false,
     this.tokenRefreshUrl,
+    this.responseType,
   });
 }
