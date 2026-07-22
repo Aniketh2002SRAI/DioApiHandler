@@ -1,4 +1,11 @@
-enum ErrorType { server, badResponse, noNetwork, timedOut, unexpected }
+enum ErrorType {
+  server,
+  badResponse,
+  noNetwork,
+  timedOut,
+  unexpected,
+  unauthorized,
+}
 
 enum HttpRequestType {
   getRequest,

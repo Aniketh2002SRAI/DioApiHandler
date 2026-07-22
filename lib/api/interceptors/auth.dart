@@ -1,17 +1,27 @@
+import 'dart:async';
+import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
+import 'package:dio_api_handler/api/model/refresh_config/refresh_config.dart';
 import 'package:dio_api_handler/api/service/token.dart';
+
+typedef UnauthorizedCallback = Future<void> Function();
 
 class AuthInterceptor extends QueuedInterceptor {
   final Dio dio;
   final Dio refreshDio;
   final TokenStore tokenStore;
+  final RefreshConfig refreshConfig;
+  final UnauthorizedCallback? onUnauthorized;
 
-  bool _isRefreshing = false;
+  Completer<void>? _refreshCompleter;
+  bool _isHandlingUnauthorized = false;
 
   AuthInterceptor({
     required this.dio,
     required this.refreshDio,
     required this.tokenStore,
+    this.onUnauthorized,
+    required this.refreshConfig,
   });
 
   @override
@@ -19,7 +29,7 @@ class AuthInterceptor extends QueuedInterceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final requireToken = options.extra["requireAccessToken"] ?? false;
+    final requireToken = options.extra["requireAccessToken"] == true;
 
     if (requireToken) {
       final token = await tokenStore.getAccessToken();
@@ -35,25 +45,25 @@ class AuthInterceptor extends QueuedInterceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     final requestOptions = err.requestOptions;
-    final requireToken = requestOptions.extra["requireAccessToken"] ?? false;
+
+    final requireToken = requestOptions.extra["requireAccessToken"] == true;
+
+    if (requestOptions.extra["isRetry"] == true) {
+      return handler.next(err);
+    }
 
     if (err.response?.statusCode == 401 && requireToken) {
-      if (_isRefreshing) {
-        await Future.doWhile(() async {
-          await Future.delayed(const Duration(milliseconds: 100));
-          return _isRefreshing;
-        });
-      }
-
-      final refreshUrl = requestOptions.extra["tokenRefreshUrl"];
-      if (refreshUrl == null) {
-        return handler.next(err);
-      }
-
       try {
-        _isRefreshing = true;
+        if (_refreshCompleter != null) {
+          await _refreshCompleter!.future;
+        } else {
+          _refreshCompleter = Completer();
 
-        await _refreshToken(refreshUrl);
+          await _refreshToken();
+
+          _refreshCompleter!.complete();
+          _refreshCompleter = null;
+        }
 
         final newToken = await tokenStore.getAccessToken();
 
@@ -61,35 +71,66 @@ class AuthInterceptor extends QueuedInterceptor {
           requestOptions.headers["Authorization"] = "Bearer $newToken";
         }
 
+        requestOptions.extra["isRetry"] = true;
+        final data = requestOptions.data;
+        if (data is FormData) {
+          requestOptions.data = data.clone();
+        }
         final response = await dio.fetch(requestOptions);
+
         return handler.resolve(response);
-      } catch (e) {
+      } catch (e, st) {
+        developer.log("auth interceptor catch error", error: e, stackTrace: st);
+        developer.log("exact catch error -> $e");
+
+        if (_refreshCompleter?.isCompleted == false) {
+          _refreshCompleter?.completeError(e);
+        }
+
+        _refreshCompleter = null;
+
         await tokenStore.clear();
+
+        if (!_isHandlingUnauthorized) {
+          _isHandlingUnauthorized = true;
+
+          try {
+            await onUnauthorized?.call();
+          } finally {
+            _isHandlingUnauthorized = false;
+          }
+        }
+
         return handler.next(err);
-      } finally {
-        _isRefreshing = false;
       }
     }
 
     handler.next(err);
   }
 
-  Future<void> _refreshToken(String refreshUrl) async {
+  Future<void> _refreshToken() async {
     final refreshToken = await tokenStore.getRefreshToken();
 
     if (refreshToken == null) {
       throw Exception("No refresh token");
     }
 
+    final body = {
+      "refresh_token": refreshToken,
+      ...?refreshConfig.refreshExtraBody,
+    };
+
     final response = await refreshDio.post(
-      refreshUrl,
-      data: {"refreshToken": refreshToken},
+      refreshConfig.refreshUrl,
+
+      data: body,
+      options: Options(headers: refreshConfig.refreshHeaders),
     );
 
-    final data = response.data;
+    final data = response.data['data'];
 
-    final newAccess = data["accessToken"];
-    final newRefresh = data["refreshToken"];
+    final newAccess = data["access_token"];
+    final newRefresh = data["refresh_token"];
 
     await tokenStore.saveTokens(newAccess, newRefresh);
   }

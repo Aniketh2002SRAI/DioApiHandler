@@ -29,7 +29,9 @@ class ExceptionInterceptor extends Interceptor {
           err.response?.statusCode,
           err.response?.data,
         );
-        if (statusCode != null && statusCode >= 500) {
+        if (statusCode == 401) {
+          errorType = ErrorType.unauthorized;
+        } else if (statusCode != null && statusCode >= 500) {
           errorType = ErrorType.server;
         } else {
           errorType = ErrorType.badResponse;
@@ -46,7 +48,14 @@ class ExceptionInterceptor extends Interceptor {
       DioException(
         requestOptions: err.requestOptions,
         response: err.response,
-        error: ApiException(errorType: errorType, message: message),
+        type: err.type,
+        message: err.message,
+        error: ApiException(
+          errorType: errorType,
+          message: message,
+          cause: err.error,
+        ),
+        stackTrace: err.stackTrace,
       ),
     );
   }
@@ -55,9 +64,8 @@ class ExceptionInterceptor extends Interceptor {
     if (data == null) return null;
 
     if (data is Map<String, dynamic>) {
-      return (data['message'] ?? data['error'] ?? data['detail'])
-          .toString()
-          .trim();
+      final message = data['message'] ?? data['error'] ?? data['detail'];
+      return message?.toString().trim();
     }
 
     if (data is String) {
